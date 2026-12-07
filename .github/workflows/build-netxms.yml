@@ -43,60 +43,62 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          import re
 
           path = Path("netxms/src/server/core/lldp.cpp")
           source = path.read_text()
 
-          # Remove the mandatory system-name requirement wherever
-          # it appears alongside the required chassis/port fields.
-          condition = re.compile(
-              r'\s*\|\|\s*\(lldpRemSysName\s*==\s*nullptr\)'
+          def replace_once(old, new, description):
+              global source
+
+              count = source.count(old)
+
+              if count != 1:
+                  raise RuntimeError(
+                      f"{description}: expected 1 match, found {count}"
+                  )
+
+              source = source.replace(old, new, 1)
+              print(f"Patched: {description}")
+
+          # 1. Make system name optional during LLDP processing
+          replace_once(
+              "(lldpRemPortIdSubtype != nullptr) && (lldpRemSysName != nullptr)",
+              "(lldpRemPortIdSubtype != nullptr)",
+              "Main LLDP neighbour validation"
           )
 
-          source, count = condition.subn(
-              '',
-              source
+          # 2. Make reverse interface lookup tolerate missing names
+          replace_once(
+              "(lldpRemPortIdSubtype == nullptr) || (lldpRemSysName == nullptr)",
+              "(lldpRemPortIdSubtype == nullptr)",
+              "Reverse LLDP neighbour validation"
           )
+
+          # 3. Protect both node and access point lookup functions
+          old = "lldpRemSysName->getValueAsString(sysName, 256);"
+
+          count = source.count(old)
 
           if count != 2:
               raise RuntimeError(
-                  f"Expected 2 system-name checks, found {count}"
+                  f"Expected 2 system-name lookups, found {count}"
               )
 
-          # Make FindRemoteNode safe when system name is missing.
-          old = 'lldpRemSysName->getValueAsString(sysName, 256);'
-          new = (
-              'if (lldpRemSysName != nullptr)\n'
-              '      lldpRemSysName->getValueAsString(sysName, 256);'
+          source = source.replace(
+              old,
+              "if (lldpRemSysName != nullptr)\n"
+              "      lldpRemSysName->getValueAsString(sysName, 256);"
           )
 
-          if source.count(old) != 1:
-              raise RuntimeError("FindRemoteNode assignment not found")
-
-          source = source.replace(old, new, 1)
-
-          # Make ProcessLLDPConnectionEntry safe.
-          old = (
-              'observation->remoteSystemName = '
-              'Trim(lldpRemSysName->getValueAsString(buffer, 256));'
-          )
-
-          new = (
-              'if (lldpRemSysName != nullptr)\n'
-              '      observation->remoteSystemName = '
-              'Trim(lldpRemSysName->getValueAsString(buffer, 256));'
-          )
-
-          if source.count(old) != 1:
-              raise RuntimeError("LLDP observation assignment not found")
-
-          source = source.replace(old, new, 1)
+          print("Patched: Node and access point name lookups")
 
           path.write_text(source)
 
           print("LLDP compatibility patch applied successfully")
           PY
+
+          git -C netxms diff --check
+          git -C netxms diff --stat
       # =====================================
       # Copy Dockerfile into build context
       # =====================================
