@@ -39,12 +39,64 @@ jobs:
       # =====================================
 
       - name: Apply LLDP compatibility fix
+        shell: bash
         run: |
-          cd netxms
-          git apply --check ../custom/patches/lldp.patch
-          git apply ../custom/patches/lldp.patch
-          echo "LLDP patch applied successfully"
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
 
+          path = Path("netxms/src/server/core/lldp.cpp")
+          source = path.read_text()
+
+          # Remove the mandatory system-name requirement wherever
+          # it appears alongside the required chassis/port fields.
+          condition = re.compile(
+              r'\s*\|\|\s*\(lldpRemSysName\s*==\s*nullptr\)'
+          )
+
+          source, count = condition.subn(
+              '',
+              source
+          )
+
+          if count != 2:
+              raise RuntimeError(
+                  f"Expected 2 system-name checks, found {count}"
+              )
+
+          # Make FindRemoteNode safe when system name is missing.
+          old = 'lldpRemSysName->getValueAsString(sysName, 256);'
+          new = (
+              'if (lldpRemSysName != nullptr)\n'
+              '      lldpRemSysName->getValueAsString(sysName, 256);'
+          )
+
+          if source.count(old) != 1:
+              raise RuntimeError("FindRemoteNode assignment not found")
+
+          source = source.replace(old, new, 1)
+
+          # Make ProcessLLDPConnectionEntry safe.
+          old = (
+              'observation->remoteSystemName = '
+              'Trim(lldpRemSysName->getValueAsString(buffer, 256));'
+          )
+
+          new = (
+              'if (lldpRemSysName != nullptr)\n'
+              '      observation->remoteSystemName = '
+              'Trim(lldpRemSysName->getValueAsString(buffer, 256));'
+          )
+
+          if source.count(old) != 1:
+              raise RuntimeError("LLDP observation assignment not found")
+
+          source = source.replace(old, new, 1)
+
+          path.write_text(source)
+
+          print("LLDP compatibility patch applied successfully")
+          PY
       # =====================================
       # Copy Dockerfile into build context
       # =====================================
