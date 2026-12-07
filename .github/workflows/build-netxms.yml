@@ -38,73 +38,19 @@ jobs:
       # Apply LLDP Fix
       # =====================================
 
-      - name: Apply LLDP compatibility fix
+      - name: Inspect NetXMS 7.0.6 LLDP source
         shell: bash
         run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
+          echo "========== SOURCE VERSION =========="
+          git -C netxms describe --tags --always
 
-          file = Path("netxms/src/server/core/lldp.cpp")
-          source = file.read_text()
+          echo "========== LLDP FUNCTION =========="
+          grep -n -A 100 'ProcessLLDPConnectionEntry(' \
+            netxms/src/server/core/lldp.cpp | head -n 105
 
-          # Make lldpRemSysName optional in
-          # ProcessLLDPConnectionEntry only.
-
-          start = source.index(
-              "static void ProcessLLDPConnectionEntry("
-          )
-
-          end = source.index(
-              "\n/**",
-              start
-          )
-
-          function = source[start:end]
-
-          # Remove mandatory system name requirement.
-          pattern = (
-              r"\s*\|\|\s*"
-              r"\(lldpRemSysName\s*==\s*nullptr\)"
-          )
-
-          function, count = re.subn(
-              pattern,
-              "",
-              function,
-              count=1
-          )
-
-          if count != 1:
-              raise RuntimeError(
-                  "Could not find mandatory LLDP system name check"
-              )
-
-          # Make system name assignment null-safe.
-          old = (
-              "observation->remoteSystemName = "
-              "Trim(lldpRemSysName->getValueAsString(buffer, 256));"
-          )
-
-          new = (
-              "if (lldpRemSysName != nullptr)\n"
-              "      observation->remoteSystemName = "
-              "Trim(lldpRemSysName->getValueAsString(buffer, 256));"
-          )
-
-          if function.count(old) != 1:
-              raise RuntimeError(
-                  "Could not find LLDP system name assignment"
-              )
-
-          function = function.replace(old, new, 1)
-
-          source = source[:start] + function + source[end:]
-
-          file.write_text(source)
-
-          print("LLDP compatibility patch applied successfully")
-          PY
+          echo "========== SYSTEM NAME REFERENCES =========="
+          grep -n -C 5 'lldpRemSysName' \
+            netxms/src/server/core/lldp.cpp
 
       # =====================================
       # Copy Dockerfile into build context
