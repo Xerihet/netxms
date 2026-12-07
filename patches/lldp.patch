@@ -1,15 +1,40 @@
-diff --git a/src/server/core/lldp.cpp b/src/server/core/lldp.cpp
 --- a/src/server/core/lldp.cpp
 +++ b/src/server/core/lldp.cpp
-@@ -1,5 +1,5 @@
+@@ -480,7 +480,8 @@
+ static shared_ptr<Node> FindRemoteNode(Node *node, const SNMP_Variable *lldpRemChassisId, const SNMP_Variable *lldpRemChassisIdSubtype, const SNMP_Variable *lldpRemSysName)
+ {
+    TCHAR sysName[256] = _T("");
+-   lldpRemSysName->getValueAsString(sysName, 256);
++   if (lldpRemSysName != nullptr)
++      lldpRemSysName->getValueAsString(sysName, 256);
+    Trim(sysName);
+    return FindRemoteLldpNode(node, lldpRemChassisIdSubtype->getValueAsUInt(),
+             lldpRemChassisId->getValue(), lldpRemChassisId->getValueLength(), sysName);
+@@ -542,7 +543,7 @@
+          newOid[10] = 9;   // lldpRemSysName
+       const SNMP_Variable *lldpRemSysName = GetVariableFromCache(newOid, name.length(), *connections);
+ 
+-      if ((lldpRemChassisIdSubtype == nullptr) || (lldpRemPortId == nullptr) || (lldpRemPortIdSubtype == nullptr) || (lldpRemSysName == nullptr))
++      if ((lldpRemChassisIdSubtype == nullptr) || (lldpRemPortId == nullptr) || (lldpRemPortIdSubtype == nullptr))
+       {
+          nxlog_debug_tag(DEBUG_TAG_TOPO_LLDP, 5, _T("FindLocalInterfaceOnRemoteNode(%s [%u]): some OIDs are missing for base OID=\"%s\":%s%s%s%s"),
+                   thisNode->getName(), thisNode->getId(), oid, (lldpRemChassisIdSubtype == nullptr) ? _T(" lldpRemChassisIdSubtype") : _T(""),
+@@ -758,7 +759,7 @@
+       lldpRemLocalPortNum = nullptr;
+    }
+ 
 -	if ((lldpRemChassisIdSubtype == nullptr) || (lldpRemPortId == nullptr) || (lldpRemPortIdSubtype == nullptr) || (lldpRemSysName == nullptr))
 +	if ((lldpRemChassisIdSubtype == nullptr) || (lldpRemPortId == nullptr) || (lldpRemPortIdSubtype == nullptr))
  	{
- 		TCHAR remoteId[LLDP_ID_TEXT_BUFFER_SIZE];
- 		BinToStr(lldpRemChassisId->getValue(), MIN(lldpRemChassisId->getValueLength(), MAX_LLDP_ID_TEXT_LEN), remoteId);
-@@ -1,3 +1,4 @@
- 	wchar_t buffer[256];
--	observation->remoteSystemName = Trim(lldpRemSysName->getValueAsString(buffer, 256));
-+	if (lldpRemSysName != nullptr)
-+		observation->remoteSystemName = Trim(lldpRemSysName->getValueAsString(buffer, 256));
- 	if (lldpRemPortDesc != nullptr)
+       TCHAR remoteId[LLDP_ID_TEXT_BUFFER_SIZE];
+       BinToStr(lldpRemChassisId->getValue(), MIN(lldpRemChassisId->getValueLength(), MAX_LLDP_ID_TEXT_LEN), remoteId);
+@@ -775,7 +776,8 @@
+    observation->setRemotePortId(lldpRemPortIdSubtype->getValueAsUInt(), portId, portIdLength);
+ 
+    wchar_t buffer[256];
+-   observation->remoteSystemName = Trim(lldpRemSysName->getValueAsString(buffer, 256));
++   if (lldpRemSysName != nullptr)
++      observation->remoteSystemName = Trim(lldpRemSysName->getValueAsString(buffer, 256));
+    if (lldpRemPortDesc != nullptr)
+       observation->remotePortName = Trim(lldpRemPortDesc->getValueAsString(buffer, 256));
+    if (lldpRemSysDesc != nullptr)
