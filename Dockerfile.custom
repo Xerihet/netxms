@@ -1,0 +1,72 @@
+# ==========================================
+# NetXMS Custom Server Build
+# ==========================================
+
+FROM debian:bookworm AS builder
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Install build dependencies
+RUN apt-get update && apt-get install -y \
+    build-essential \
+    autoconf \
+    automake \
+    libtool \
+    pkg-config \
+    flex \
+    bison \
+    git \
+    libssl-dev \
+    libcurl4-openssl-dev \
+    libpcre2-dev \
+    libpq-dev \
+    libxml2-dev \
+    libjansson-dev \
+    libsqlite3-dev \
+    libargon2-dev \
+    libmicrohttpd-dev \
+    libexpat1-dev \
+    zlib1g-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /src
+
+# Copy patched NetXMS 7.0.6 source
+COPY . .
+
+# Prepare release build
+RUN chmod +x ./build/prepare_release_build.sh \
+    && ./build/prepare_release_build.sh
+
+# Configure NetXMS
+RUN ./configure \
+    --enable-release-build \
+    --with-server \
+    --with-pgsql \
+    --prefix=/opt/netxms
+
+# Compile
+RUN make -j2
+
+# Install compiled binaries
+RUN make install
+
+
+# ==========================================
+# Runtime Image
+# ==========================================
+
+FROM ghcr.io/netxms/server:7.0.6
+
+# Copy our compiled NetXMS installation
+COPY --from=builder /opt/netxms/ /opt/netxms/
+
+# Ensure custom binaries and libraries are used
+ENV PATH="/opt/netxms/bin:${PATH}"
+ENV LD_LIBRARY_PATH="/opt/netxms/lib"
+
+# Verify compiled version
+RUN /opt/netxms/bin/netxmsd -v | grep "7.0.6"
+
+# Start custom server
+ENTRYPOINT ["/opt/netxms/bin/netxmsd", "-c", "/etc/netxmsd.conf", "-q"]
