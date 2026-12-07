@@ -44,13 +44,8 @@ jobs:
           echo "========== SOURCE VERSION =========="
           git -C netxms describe --tags --always
 
-          echo "========== LLDP FUNCTION =========="
-          grep -n -A 100 'ProcessLLDPConnectionEntry(' \
-            netxms/src/server/core/lldp.cpp | head -n 105
-
-          echo "========== SYSTEM NAME REFERENCES =========="
-          grep -n -C 5 'lldpRemSysName' \
-            netxms/src/server/core/lldp.cpp
+          echo "========== LLDP VALIDATION AND LOOKUP =========="
+          sed -n '750,835p' netxms/src/server/core/lldp.cpp
 
       # =====================================
       # Copy Dockerfile into build context
