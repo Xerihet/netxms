@@ -38,14 +38,12 @@ jobs:
       # Apply LLDP Fix
       # =====================================
 
-      - name: Inspect NetXMS 7.0.6 LLDP source
-        shell: bash
+      - name: Apply LLDP compatibility fix
         run: |
-          echo "========== SOURCE VERSION =========="
-          git -C netxms describe --tags --always
-
-          echo "========== LLDP VALIDATION AND LOOKUP =========="
-          sed -n '750,835p' netxms/src/server/core/lldp.cpp
+          cd netxms
+          git apply --check ../custom/patches/lldp.patch
+          git apply ../custom/patches/lldp.patch
+          echo "LLDP patch applied successfully"
 
       # =====================================
       # Copy Dockerfile into build context
