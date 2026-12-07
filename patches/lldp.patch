@@ -1,0 +1,15 @@
+diff --git a/src/server/core/lldp.cpp b/src/server/core/lldp.cpp
+--- a/src/server/core/lldp.cpp
++++ b/src/server/core/lldp.cpp
+@@ -1,5 +1,5 @@
+-	if ((lldpRemChassisIdSubtype == nullptr) || (lldpRemPortId == nullptr) || (lldpRemPortIdSubtype == nullptr) || (lldpRemSysName == nullptr))
++	if ((lldpRemChassisIdSubtype == nullptr) || (lldpRemPortId == nullptr) || (lldpRemPortIdSubtype == nullptr))
+ 	{
+ 		TCHAR remoteId[LLDP_ID_TEXT_BUFFER_SIZE];
+ 		BinToStr(lldpRemChassisId->getValue(), MIN(lldpRemChassisId->getValueLength(), MAX_LLDP_ID_TEXT_LEN), remoteId);
+@@ -1,3 +1,4 @@
+ 	wchar_t buffer[256];
+-	observation->remoteSystemName = Trim(lldpRemSysName->getValueAsString(buffer, 256));
++	if (lldpRemSysName != nullptr)
++		observation->remoteSystemName = Trim(lldpRemSysName->getValueAsString(buffer, 256));
+ 	if (lldpRemPortDesc != nullptr)
