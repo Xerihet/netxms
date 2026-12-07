@@ -1,0 +1,147 @@
+name: Build Custom NetXMS Server
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+
+    steps:
+
+      # =====================================
+      # Checkout our fork
+      # =====================================
+
+      - name: Checkout custom configuration
+        uses: actions/checkout@v4
+        with:
+          path: custom
+
+      # =====================================
+      # Checkout official NetXMS 7.0.6
+      # =====================================
+
+      - name: Checkout NetXMS 7.0.6
+        uses: actions/checkout@v4
+        with:
+          repository: netxms/netxms
+          ref: release-7.0.6
+          path: netxms
+          submodules: recursive
+
+      # =====================================
+      # Apply LLDP Fix
+      # =====================================
+
+      - name: Apply LLDP compatibility fix
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          file = Path("netxms/src/server/core/lldp.cpp")
+          source = file.read_text()
+
+          # Make lldpRemSysName optional in
+          # ProcessLLDPConnectionEntry only.
+
+          start = source.index(
+              "static void ProcessLLDPConnectionEntry("
+          )
+
+          end = source.index(
+              "\n/**",
+              start
+          )
+
+          function = source[start:end]
+
+          # Remove mandatory system name requirement.
+          pattern = (
+              r"\s*\|\|\s*"
+              r"\(lldpRemSysName\s*==\s*nullptr\)"
+          )
+
+          function, count = re.subn(
+              pattern,
+              "",
+              function,
+              count=1
+          )
+
+          if count != 1:
+              raise RuntimeError(
+                  "Could not find mandatory LLDP system name check"
+              )
+
+          # Make system name assignment null-safe.
+          old = (
+              "observation->remoteSystemName = "
+              "Trim(lldpRemSysName->getValueAsString(buffer, 256));"
+          )
+
+          new = (
+              "if (lldpRemSysName != nullptr)\n"
+              "      observation->remoteSystemName = "
+              "Trim(lldpRemSysName->getValueAsString(buffer, 256));"
+          )
+
+          if function.count(old) != 1:
+              raise RuntimeError(
+                  "Could not find LLDP system name assignment"
+              )
+
+          function = function.replace(old, new, 1)
+
+          source = source[:start] + function + source[end:]
+
+          file.write_text(source)
+
+          print("LLDP compatibility patch applied successfully")
+          PY
+
+      # =====================================
+      # Copy Dockerfile into build context
+      # =====================================
+
+      - name: Prepare Docker build
+        run: |
+          cp custom/Dockerfile.custom netxms/Dockerfile.custom
+
+      # =====================================
+      # Docker Buildx
+      # =====================================
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # =====================================
+      # Authenticate with GHCR
+      # =====================================
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # =====================================
+      # Build and Publish
+      # =====================================
+
+      - name: Build and publish NetXMS
+        uses: docker/build-push-action@v6
+        with:
+          context: ./netxms
+          file: ./netxms/Dockerfile.custom
+          push: true
+          platforms: linux/amd64
+          tags: |
+            ghcr.io/xerihet/netxms-server:7.0.6-lldp
