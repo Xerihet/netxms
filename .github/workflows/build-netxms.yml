@@ -12,11 +12,9 @@ jobs:
     runs-on: ubuntu-24.04
 
     steps:
-
       # =====================================
       # Checkout our fork
       # =====================================
-
       - name: Checkout custom configuration
         uses: actions/checkout@v4
         with:
@@ -25,7 +23,6 @@ jobs:
       # =====================================
       # Checkout official NetXMS 7.0.6
       # =====================================
-
       - name: Checkout NetXMS 7.0.6
         uses: actions/checkout@v4
         with:
@@ -35,21 +32,20 @@ jobs:
           submodules: recursive
 
       # =====================================
-      # Apply LLDP Fix
+      # Apply LLDP compatibility fixes
       # =====================================
-
-      - name: Apply LLDP compatibility fix
+      - name: Apply LLDP compatibility fixes
         shell: bash
         run: |
           python3 - <<'PY'
           from pathlib import Path
+          import re
 
           path = Path("netxms/src/server/core/lldp.cpp")
           source = path.read_text()
 
           def replace_once(old, new, description):
               global source
-
               count = source.count(old)
 
               if count != 1:
@@ -60,21 +56,31 @@ jobs:
               source = source.replace(old, new, 1)
               print(f"Patched: {description}")
 
-          # 1. Make system name optional during LLDP processing
+          # =====================================
+          # FIX 1
+          # Allow missing LLDP system names
+          # =====================================
           replace_once(
               "(lldpRemPortIdSubtype != nullptr) && (lldpRemSysName != nullptr)",
               "(lldpRemPortIdSubtype != nullptr)",
               "Main LLDP neighbour validation"
           )
 
-          # 2. Make reverse interface lookup tolerate missing names
+          # =====================================
+          # FIX 2
+          # Allow missing system names during
+          # reverse neighbour lookup
+          # =====================================
           replace_once(
               "(lldpRemPortIdSubtype == nullptr) || (lldpRemSysName == nullptr)",
               "(lldpRemPortIdSubtype == nullptr)",
               "Reverse LLDP neighbour validation"
           )
 
-          # 3. Protect both node and access point lookup functions
+          # =====================================
+          # FIX 3
+          # Protect system name lookups
+          # =====================================
           old = "lldpRemSysName->getValueAsString(sysName, 256);"
 
           count = source.count(old)
@@ -92,17 +98,68 @@ jobs:
 
           print("Patched: Node and access point name lookups")
 
+          # =====================================
+          # FIX 4
+          # Correct LLDP interface resolution
+          #
+          # Some devices report an interface name
+          # while declaring interfaceAlias subtype.
+          #
+          # Try the standard alias lookup first.
+          # If unsuccessful, try interface name.
+          #
+          # No hardcoded interface index offsets.
+          # =====================================
+
+          pattern = (
+              r"(case 1:\s*// interfaceAlias"
+              r".*?"
+              r"iface = node\.findInterfaceByAlias\(ifName\);)"
+          )
+
+          matches = list(re.finditer(pattern, source, re.DOTALL))
+
+          if len(matches) != 1:
+              raise RuntimeError(
+                  "LLDP interface alias handler: "
+                  f"expected 1 match, found {len(matches)}"
+              )
+
+          match = matches[0]
+
+          replacement = (
+              match.group(1)
+              + "\n"
+              + "           if (iface == nullptr)\n"
+              + "              iface = node.findInterfaceByName(ifName);"
+          )
+
+          source = (
+              source[:match.start()]
+              + replacement
+              + source[match.end():]
+          )
+
+          print("Patched: LLDP alias-to-name fallback")
+
+          # =====================================
+          # Save patched source
+          # =====================================
           path.write_text(source)
 
-          print("LLDP compatibility patch applied successfully")
+          print("All LLDP compatibility fixes applied successfully")
           PY
 
+          # =====================================
+          # Validate patch
+          # =====================================
           git -C netxms diff --check
           git -C netxms diff --stat
+          git -C netxms diff -- src/server/core/lldp.cpp
+
       # =====================================
       # Copy Dockerfile into build context
       # =====================================
-
       - name: Prepare Docker build
         run: |
           cp custom/Dockerfile.custom netxms/Dockerfile.custom
@@ -110,14 +167,12 @@ jobs:
       # =====================================
       # Docker Buildx
       # =====================================
-
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
       # =====================================
       # Authenticate with GHCR
       # =====================================
-
       - name: Login to GitHub Container Registry
         uses: docker/login-action@v3
         with:
@@ -128,7 +183,6 @@ jobs:
       # =====================================
       # Build and Publish
       # =====================================
-
       - name: Build and publish NetXMS
         uses: docker/build-push-action@v6
         with:
